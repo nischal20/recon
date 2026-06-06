@@ -1,6 +1,6 @@
 package recon
 
-import "github.com/nischalpatel/recon/internal/core"
+import "github.com/nischal20/recon/internal/core"
 
 type Side = core.Side
 

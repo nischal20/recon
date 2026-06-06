@@ -1,6 +1,6 @@
 package recon
 
-import "github.com/nischalpatel/recon/internal/core"
+import "github.com/nischal20/recon/internal/core"
 
 // Source yields records one at a time. Backend (SQL, S3, in-memory) is hidden.
 // Under the EOD batch model the dataset is bounded; the loader drains a Source

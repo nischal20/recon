@@ -6,7 +6,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/nischalpatel/recon/internal/core"
+	"github.com/nischal20/recon/internal/core"
 )
 
 // Opts carries the configuration that pipeline functions need, derived from

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nischalpatel/recon/internal/core"
-	"github.com/nischalpatel/recon/internal/pipeline"
+	"github.com/nischal20/recon/internal/core"
+	"github.com/nischal20/recon/internal/pipeline"
 )
 
 // --- helpers ---

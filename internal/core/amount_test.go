@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/nischalpatel/recon/internal/core"
+	"github.com/nischal20/recon/internal/core"
 )
 
 func TestAmountAdd(t *testing.T) {

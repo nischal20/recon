@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/nischalpatel/recon/internal/pipeline"
+	"github.com/nischal20/recon/internal/pipeline"
 )
 
 // Reconcile runs the full pipeline against src and target and returns the

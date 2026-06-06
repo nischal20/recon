@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nischalpatel/recon"
+	"github.com/nischal20/recon"
 )
 
 // --- test helpers ---
