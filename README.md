@@ -5,7 +5,7 @@ A Go library for financial reconciliation. Feed it two sources of records — a 
 ## Install
 
 ```
-go get github.com/nischalpatel/recon
+go get github.com/nischal20/recon
 ```
 
 ## Concepts
@@ -48,7 +48,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/nischalpatel/recon"
+	"github.com/nischal20/recon"
 )
 
 func main() {
@@ -136,13 +136,140 @@ If the reader also implements `io.Closer`, `Close` is forwarded automatically.
 ### SQL
 
 ```go
-rows, _ := db.QueryContext(ctx, "SELECT id, units, created_at FROM payments")
+rows, _ := db.QueryContext(ctx, `
+    SELECT id, amount_units, created_at, currency, ref
+    FROM bank_transactions
+    WHERE settled_at >= '2024-01-01'
+`)
 src := recon.NewSQLSource(rows, func(rows *sql.Rows) (recon.Record, error) {
-    var r recon.Record
-    err := rows.Scan(&r.ID, &r.Amount.Units, &r.Date)
-    r.Amount.Scale = 2
-    return r, err
+    var id, currency, ref string
+    var units int64
+    var date time.Time
+    if err := rows.Scan(&id, &units, &date, &currency, &ref); err != nil {
+        return recon.Record{}, err
+    }
+    return recon.Record{
+        ID:     id,
+        Amount: recon.Amount{Units: units, Scale: 2, Currency: currency},
+        Date:   date,
+        Attrs:  map[string]string{"ref": ref},
+    }, nil
 })
+```
+
+### DB example: bank vs ledger
+
+```go
+package main
+
+import (
+    "context"
+    "database/sql"
+    "fmt"
+    "time"
+
+    _ "github.com/lib/pq"
+    "github.com/nischal20/recon"
+)
+
+func main() {
+    db, err := sql.Open("postgres", "postgres://user:pass@localhost/finance?sslmode=disable")
+    if err != nil {
+        panic(err)
+    }
+    defer db.Close()
+
+    ctx := context.Background()
+
+    bankRows, err := db.QueryContext(ctx, `
+        SELECT id, amount_units, settled_at, currency, payment_ref
+        FROM bank_transactions
+        WHERE settled_at >= '2024-01-01'
+    `)
+    if err != nil {
+        panic(err)
+    }
+
+    ledgerRows, err := db.QueryContext(ctx, `
+        SELECT id, amount_units, posted_at, currency, payment_ref
+        FROM ledger_entries
+        WHERE posted_at >= '2024-01-01'
+    `)
+    if err != nil {
+        panic(err)
+    }
+
+    scanner := func(rows *sql.Rows) (recon.Record, error) {
+        var id, currency, ref string
+        var units int64
+        var date time.Time
+        if err := rows.Scan(&id, &units, &date, &currency, &ref); err != nil {
+            return recon.Record{}, err
+        }
+        return recon.Record{
+            ID:     id,
+            Amount: recon.Amount{Units: units, Scale: 2, Currency: currency},
+            Date:   date,
+            Attrs:  map[string]string{"ref": ref},
+        }, nil
+    }
+
+    bankSrc   := recon.NewSQLSource(bankRows, scanner)
+    ledgerSrc := recon.NewSQLSource(ledgerRows, scanner)
+
+    m := recon.New(
+        recon.WithKey(func(r recon.Record) recon.Key {
+            return recon.Key(r.Attrs["ref"])
+        }),
+        recon.WithAmountTolerance(recon.Amount{Units: 100, Scale: 2}), // ±1.00
+        recon.WithDateWindow(48*time.Hour),
+        recon.WithOnRowError(func(side recon.Side, err error) {
+            fmt.Printf("bad row on side %v: %v\n", side, err)
+        }),
+    )
+
+    result, err := m.Reconcile(ctx, bankSrc, ledgerSrc)
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Printf("Matched: %d\n", len(result.Matched))
+    for _, match := range result.Matched {
+        exact := "approx"
+        if match.Exact {
+            exact = "exact "
+        }
+        fmt.Printf("  [%s] %s <-> %s\n", exact, match.Source.ID, match.Target.ID)
+    }
+
+    fmt.Printf("\nBreaks: %d\n", len(result.Breaks))
+    for _, b := range result.Breaks {
+        side := "bank  "
+        if b.Side == recon.SideTarget {
+            side = "ledger"
+        }
+        fmt.Printf("  [%s] %s  reason=%s\n", side, b.Record.ID, b.Reason)
+    }
+}
+```
+
+For large tables (millions of rows), use `ReconcileSorted` with `ORDER BY` on the key column to keep memory usage O(unmatched) instead of O(total):
+
+```go
+bankRows, _ := db.QueryContext(ctx, `
+    SELECT id, amount_units, settled_at, currency, payment_ref
+    FROM bank_transactions
+    WHERE settled_at >= '2024-01-01'
+    ORDER BY UPPER(TRIM(payment_ref))   -- must match what KeyFunc produces
+`)
+ledgerRows, _ := db.QueryContext(ctx, `
+    SELECT id, amount_units, posted_at, currency, payment_ref
+    FROM ledger_entries
+    WHERE posted_at >= '2024-01-01'
+    ORDER BY UPPER(TRIM(payment_ref))
+`)
+
+result, err := m.ReconcileSorted(ctx, bankSrc, ledgerSrc)
 ```
 
 ### In-memory slice
